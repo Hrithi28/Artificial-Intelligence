@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A* Maze Solver</title>
+<meta name="claude:search" content="Interactive A* pathfinding visualizer. Draw walls on a grid by clicking or dragging, move the start and goal markers, choose Manhattan or Euclidean heuristic, then watch the algorithm explore cells and trace the shortest path. Reports when the goal is unreachable. Similar to pathfinding visualizers.">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--text:#14202e;--muted:#5b6b7c;--line:#d8e0ea;--accent:#7c4dff;
+--cell:#ffffff;--wall:#2b3a4d;--seen:#bfe3fb;--path:#ffb020;--start:#1a9d5c;--goal:#d64545;--grid:#e3e9f1;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--accent:#9c7bff;--cell:#1d2634;--wall:#8fa3bd;--seen:#25506e;--path:#ffc247;--start:#4cc48a;--goal:#ef7070;--grid:#2a3445}}
+:root[data-theme="dark"]{--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--accent:#9c7bff;--cell:#1d2634;--wall:#8fa3bd;--seen:#25506e;--path:#ffc247;--start:#4cc48a;--goal:#ef7070;--grid:#2a3445}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:800px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:0}
+.sub{color:var(--muted);margin:2px 0 12px;font-size:.9rem}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+button,select{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:.95rem;cursor:pointer}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+canvas{display:block;width:100%;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
+#msg{margin:10px 0 4px;font-weight:700;min-height:1.6em}
+.ok{color:var(--start)}.bad{color:var(--goal)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;color:var(--muted);font-size:.82rem;margin-top:6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>🧭 A* Maze Solver</h1>
+<p class="sub">Click or drag to draw walls (click a wall to erase). Drag the S and G markers to move them.</p>
+<div class="bar">
+  <select id="h"><option value="manhattan">Manhattan</option><option value="euclidean">Euclidean</option></select>
+  <button class="go" id="run">Find path</button>
+  <button id="rand">Random maze</button>
+  <button id="clearp">Clear path</button>
+  <button id="clearw">Clear walls</button>
+</div>
+<canvas id="cv"></canvas>
+<div id="msg"></div>
+<div class="legend">
+  <span><i style="background:var(--start)"></i>Start</span><span><i style="background:var(--goal)"></i>Goal</span>
+  <span><i style="background:var(--wall)"></i>Wall</span><span><i style="background:var(--seen)"></i>Explored</span>
+  <span><i style="background:var(--path)"></i>Shortest path</span>
+</div>
+</main>
+
+<script>
+const R = 14, C = 24, $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let wall, start, goal, seen, path, anim = null, size = 30, drag = null, paint = null;
+
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const eq = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+function reset(clearWalls) {
+  stopAnim(); seen = []; path = [];
+  if (clearWalls) wall = Array.from({ length: R }, () => Array(C).fill(false));
+  $("msg").textContent = ""; $("msg").className = "";
+  draw();
+}
+function stopAnim() { if (anim) { cancelAnimationFrame(anim); anim = null; } }
+
+function resize() {
+  const w = cv.parentElement.clientWidth, dpr = window.devicePixelRatio || 1;
+  size = Math.floor(w / C);
+  cv.style.height = size * R + "px";
+  cv.width = size * C * dpr; cv.height = size * R * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cv.style.width = size * C + "px";
+  draw();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, size * C, size * R);
+  const seenSet = new Set(seen.map(p => p[0] * C + p[1])), pathSet = new Set(path.map(p => p[0] * C + p[1]));
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    const k = r * C + c;
+    ctx.fillStyle = wall[r][c] ? css("--wall") : pathSet.has(k) ? css("--path") : seenSet.has(k) ? css("--seen") : css("--cell");
+    ctx.fillRect(c * size, r * size, size, size);
+    ctx.strokeStyle = css("--grid"); ctx.strokeRect(c * size + .5, r * size + .5, size, size);
+  }
+  [[start, "--start", "S"], [goal, "--goal", "G"]].forEach(([p, col, ch]) => {
+    ctx.fillStyle = css(col); ctx.fillRect(p[1] * size + 2, p[0] * size + 2, size - 4, size - 4);
+    ctx.fillStyle = "#fff"; ctx.font = "bold " + Math.floor(size * .55) + "px system-ui,sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(ch, p[1] * size + size / 2, p[0] * size + size / 2 + 1);
+  });
+}
+
+// ------------------------------------------------------------- A* search
+function astar(kind) {
+  const h = (a, b) => kind === "manhattan" ? Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) : Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const key = p => p[0] * C + p[1];
+  const g = new Map([[key(start), 0]]), from = new Map(), closed = new Set(), explored = [];
+  let open = [{ p: start, f: h(start, goal), h: h(start, goal) }];
+  while (open.length) {
+    let bi = 0;                                   // lowest f, ties broken by lowest h
+    for (let i = 1; i < open.length; i++)
+      if (open[i].f < open[bi].f || (open[i].f === open[bi].f && open[i].h < open[bi].h)) bi = i;
+    const cur = open.splice(bi, 1)[0].p, ck = key(cur);
+    if (closed.has(ck)) continue;
+    closed.add(ck); explored.push(cur);
+    if (eq(cur, goal)) {
+      const out = [cur]; let k = ck;
+      while (from.has(k)) { const p = from.get(k); out.push(p); k = key(p); }
+      return { path: out.reverse(), explored };
+    }
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const n = [cur[0] + dr, cur[1] + dc];
+      if (n[0] < 0 || n[0] >= R || n[1] < 0 || n[1] >= C || wall[n[0]][n[1]]) continue;
+      const ng = g.get(ck) + 1, nk = key(n);
+      if (!g.has(nk) || ng < g.get(nk)) {
+        g.set(nk, ng); from.set(nk, cur);
+        open.push({ p: n, f: ng + h(n, goal), h: h(n, goal) });
+      }
+    }
+  }
+  return { path: null, explored };
+}
+
+function run() {
+  reset(false);
+  const res = astar($("h").value);
+  let i = 0, j = 0;
+  const step = () => {
+    for (let n = 0; n < 2 && i < res.explored.length; n++) seen.push(res.explored[i++]);
+    if (i >= res.explored.length && res.path) path.push(...res.path.slice(j, j += 2));
+    draw();
+    if (i < res.explored.length || (res.path && j < res.path.length)) { anim = requestAnimationFrame(step); return; }
+    anim = null;
+    const m = $("msg");
+    if (res.path) { m.className = "ok"; m.textContent = "Shortest path: " + (res.path.length - 1) + " steps · cells explored: " + res.explored.length; }
+    else { m.className = "bad"; m.textContent = "No path: the goal is blocked or unreachable (explored " + res.explored.length + " reachable cells)."; }
+  };
+  step();
+}
+
+function randomMaze() {
+  reset(true);
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) wall[r][c] = Math.random() < 0.28;
+  wall[start[0]][start[1]] = wall[goal[0]][goal[1]] = false;
+  draw();
+}
+
+// ------------------------------------------------------------- editing
+function cellAt(e) {
+  const b = cv.getBoundingClientRect();
+  const r = Math.floor((e.clientY - b.top) / size), c = Math.floor((e.clientX - b.left) / size);
+  return r >= 0 && r < R && c >= 0 && c < C ? [r, c] : null;
+}
+cv.addEventListener("pointerdown", e => {
+  const p = cellAt(e); if (!p) return;
+  cv.setPointerCapture(e.pointerId);
+  if (eq(p, start)) drag = "start"; else if (eq(p, goal)) drag = "goal";
+  else { paint = !wall[p[0]][p[1]]; wall[p[0]][p[1]] = paint; }
+  reset(false);
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag && paint === null) return;
+  const p = cellAt(e); if (!p) return;
+  if (drag) {
+    const other = drag === "start" ? goal : start;
+    if (eq(p, other)) return;
+    wall[p[0]][p[1]] = false;
+    if (drag === "start") start = p; else goal = p;
+  } else if (!eq(p, start) && !eq(p, goal)) wall[p[0]][p[1]] = paint;
+  draw();
+});
+const up = () => { drag = null; paint = null; };
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+
+$("run").onclick = run;
+$("rand").onclick = randomMaze;
+$("clearp").onclick = () => reset(false);
+$("clearw").onclick = () => reset(true);
+window.addEventListener("resize", resize);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+start = [6, 2]; goal = [7, 21];
+reset(true);
+for (let r = 2; r < 12; r++) wall[r][11] = true;     // a wall to route around
+wall[6][11] = false; wall[9][11] = false;
+wall[5][5] = wall[6][5] = wall[7][5] = wall[8][5] = true;
+resize();
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tic-Tac-Toe vs Minimax AI</title>
+<meta name="claude:search" content="Playable Tic-Tac-Toe game against an unbeatable Minimax AI with alpha-beta pruning. Pick X or O, click a cell to move, and see the result as win, loss or draw with a running scoreboard and the number of positions the AI evaluated. Also known as noughts and crosses.">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--text:#14202e;--muted:#5b6b7c;--line:#d8e0ea;--accent:#e6683c;--x:#2b7de9;--o:#e6683c;--win:#1a9d5c;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--x:#5fa2ff;--o:#ff8a5c;--win:#4cc48a}}
+:root[data-theme="dark"]{--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--x:#5fa2ff;--o:#ff8a5c;--win:#4cc48a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:460px;margin:0 auto;padding:18px 16px 36px;text-align:center}
+h1{font-size:1.4rem;margin:0}
+.sub{color:var(--muted);margin:2px 0 14px;font-size:.9rem}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.seg button{border:0;background:transparent;color:var(--text);padding:8px 16px;font-size:.95rem;cursor:pointer}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600}
+#status{font-size:1.15rem;font-weight:700;min-height:1.7em;margin:4px 0 10px}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:var(--line);padding:8px;border-radius:14px}
+.cell{aspect-ratio:1;border:0;border-radius:10px;background:var(--card);font-size:3.2rem;font-weight:800;cursor:pointer;color:var(--text)}
+.cell:disabled{cursor:default}
+.cell.X{color:var(--x)}.cell.O{color:var(--o)}
+.cell.win{background:color-mix(in srgb,var(--win) 28%,var(--card))}
+.score{display:flex;justify-content:center;gap:10px;margin:14px 0 6px}
+.score div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;min-width:92px}
+.score b{display:block;font-size:1.3rem}
+.score span{font-size:.78rem;color:var(--muted)}
+.info{color:var(--muted);font-size:.85rem;min-height:1.3em}
+.new{margin-top:12px;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:1rem;padding:10px 22px;border-radius:10px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>⭕❌ Tic-Tac-Toe vs AI</h1>
+<p class="sub">The computer uses Minimax with alpha-beta pruning. Can you draw?</p>
+
+<div class="seg" id="seg">
+  <button data-s="X" class="on">Play as X (you start)</button>
+  <button data-s="O">Play as O (AI starts)</button>
+</div>
+
+<div id="status"></div>
+<div class="board" id="board"></div>
+<div class="score">
+  <div><b id="sw">0</b><span>You win</span></div>
+  <div><b id="sd">0</b><span>Draws</span></div>
+  <div><b id="sl">0</b><span>AI wins</span></div>
+</div>
+<div class="info" id="info"></div>
+<button class="new" id="new">New game</button>
+</main>
+
+<script>
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let board, human = "X", ai = "O", over, nodes, score = { w: 0, d: 0, l: 0 };
+const $ = id => document.getElementById(id);
+
+const winLine = b => LINES.find(([x, y, z]) => b[x] && b[x] === b[y] && b[y] === b[z]) || null;
+const result = b => { const l = winLine(b); return l ? b[l[0]] : (b.includes(null) ? null : "draw"); };
+const moves = b => b.reduce((a, c, i) => (c ? a : a.concat(i)), []);
+
+function minimax(b, player, alpha, beta, depth) {
+  nodes++;
+  const r = result(b);
+  if (r === ai) return 10 - depth;
+  if (r === human) return depth - 10;
+  if (r === "draw") return 0;
+  if (player === ai) {
+    let best = -Infinity;
+    for (const m of moves(b)) {
+      b[m] = ai; best = Math.max(best, minimax(b, human, alpha, beta, depth + 1)); b[m] = null;
+      alpha = Math.max(alpha, best); if (beta <= alpha) break;
+    }
+    return best;
+  }
+  let best = Infinity;
+  for (const m of moves(b)) {
+    b[m] = human; best = Math.min(best, minimax(b, ai, alpha, beta, depth + 1)); b[m] = null;
+    beta = Math.min(beta, best); if (beta <= alpha) break;
+  }
+  return best;
+}
+function bestMove(b) {
+  nodes = 0; let bs = -Infinity, mv = null;
+  for (const m of moves(b)) {
+    b[m] = ai; const s = minimax(b, human, -Infinity, Infinity, 1); b[m] = null;
+    if (s > bs) { bs = s; mv = m; }
+  }
+  return mv;
+}
+
+function render() {
+  const wl = winLine(board);
+  [...$("board").children].forEach((c, i) => {
+    c.textContent = board[i] || "";
+    c.className = "cell" + (board[i] ? " " + board[i] : "") + (wl && wl.includes(i) ? " win" : "");
+    c.disabled = over || !!board[i];
+  });
+}
+function finish() {
+  const r = result(board);
+  if (!r) return false;
+  over = true;
+  if (r === "draw") { score.d++; $("status").textContent = "🤝 It's a draw!"; }
+  else if (r === human) { score.w++; $("status").textContent = "🎉 You win!"; }
+  else { score.l++; $("status").textContent = "🤖 AI wins. You lose!"; }
+  $("sw").textContent = score.w; $("sd").textContent = score.d; $("sl").textContent = score.l;
+  return true;
+}
+function aiTurn() {
+  $("status").textContent = "AI is thinking…";
+  setTimeout(() => {
+    const m = bestMove(board);
+    board[m] = ai;
+    $("info").textContent = "AI evaluated " + nodes.toLocaleString() + " positions";
+    if (!finish()) $("status").textContent = "Your turn (" + human + ")";
+    render();
+  }, 350);
+}
+function play(i) {
+  if (over || board[i]) return;
+  board[i] = human; render();
+  if (finish()) { render(); return; }
+  aiTurn();
+}
+function start() {
+  board = Array(9).fill(null); over = false; $("info").textContent = "";
+  ai = human === "X" ? "O" : "X";
+  render();
+  if (ai === "X") aiTurn(); else $("status").textContent = "Your turn (" + human + ")";
+}
+for (let i = 0; i < 9; i++) {
+  const c = document.createElement("button");
+  c.className = "cell"; c.setAttribute("aria-label", "Cell " + (i + 1));
+  c.onclick = () => play(i); $("board").appendChild(c);
+}
+$("seg").onclick = e => {
+  if (e.target.dataset.s) {
+    human = e.target.dataset.s;
+    [...$("seg").children].forEach(b => b.classList.toggle("on", b === e.target));
+    start();
+  }
+};
+$("new").onclick = start;
+start();
+</script>
+</body>
+</html>

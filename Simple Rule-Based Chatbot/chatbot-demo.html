@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PyBot – Rule-Based Chatbot</title>
+<meta name="claude:search" content="PyBot, a simple rule-based chatbot you can chat with in the browser. It cleans your text, matches keywords with regular expressions and replies using if-then intent rules. Remembers your name, tells jokes, the time, does basic maths and explains AI, BFS, DFS, A* and minimax. Looks like a messaging app.">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--text:#14202e;--muted:#5b6b7c;--line:#d8e0ea;--accent:#6c5ce7;--bot:#eceff5;--usertext:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--accent:#8a7dff;--bot:#232c3b}}
+:root[data-theme="dark"]{--bg:#10141c;--card:#171d28;--text:#e8edf5;--muted:#93a1b5;--line:#2a3445;--accent:#8a7dff;--bot:#232c3b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:0}
+.sub{color:var(--muted);margin:2px 0 12px;font-size:.9rem}
+.chat{background:var(--card);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;height:min(70vh,560px)}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:82%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.bot{background:var(--bot);align-self:flex-start;border-bottom-left-radius:4px}
+.user{background:var(--accent);color:var(--usertext);align-self:flex-end;border-bottom-right-radius:4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 10px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:999px;padding:5px 11px;font-size:.82rem;cursor:pointer}
+.bar{display:flex;gap:8px;border-top:1px solid var(--line);padding:10px}
+input{flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem}
+button.send{border:0;background:var(--accent);color:#fff;border-radius:10px;padding:0 18px;font-weight:600;font-size:1rem;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>🤖 PyBot</h1>
+<p class="sub">A rule-based chatbot: text cleaning → regex keyword matching → if-then intent responses.</p>
+<div class="chat">
+  <div id="log" aria-live="polite"></div>
+  <div class="chips" id="chips"></div>
+  <div class="bar">
+    <input id="in" type="text" placeholder="Type a message…" autocomplete="off">
+    <button class="send" id="send">Send</button>
+  </div>
+</div>
+</main>
+
+<script>
+const BOT = "PyBot";
+const clean = t => t.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+const INTENTS = [
+  ["bye", [/\b(bye|goodbye|exit|quit|see you|cya|good night)\b/], ["Goodbye {name}! Keep learning!", "See you later, {name}!", "Bye {name}, have a great day!"]],
+  ["thanks", [/\b(thanks|thank you|thx|ty)\b/], ["You're welcome, {name}!", "Happy to help!", "Anytime!"]],
+  ["how_are_you", [/\bhow (are|r) (you|u)\b/, /\bhows it going\b/, /\bwhats up\b/, /\bsup\b/], ["I'm just code, but I'm running great! How about you?", "Doing well, thanks for asking! How are you?"]],
+  ["feel_good", [/\b(im|i am|feeling) (good|fine|great|happy|awesome|okay|ok|excited)\b/], ["Glad to hear that, {name}!", "Awesome! Let's keep the good mood going."]],
+  ["feel_bad", [/\b(im|i am|feeling) (sad|tired|bored|stressed|upset|sick|angry)\b/], ["Sorry to hear that, {name}. Want to hear a joke to cheer up?"]],
+  ["greeting", [/\b(hi|hello|hey|hola|namaste|vanakkam)\b/, /\bgood (morning|afternoon|evening)\b/], ["Hello {name}! I'm " + BOT + ". Type 'help' to see what I can do.", "Hey {name}! Nice to see you.", "Hi {name}! How can I help?"]],
+  ["name_ask", [/\b(whats|what is) your name\b/, /\bwho are you\b/], ["I'm " + BOT + ", a rule-based chatbot built with regular expressions and if-then rules."]],
+  ["my_name", [/\b(whats|what is) my name\b/, /\bdo you know my name\b/], ["__MYNAME__"]],
+  ["how_work", [/\bhow do you work\b/, /\bhow were you (built|made)\b/, /\bwhat are you\b/], ["I clean your text, match it against keyword patterns (regex), and pick a reply from if-then rules. No machine learning involved!"]],
+  ["time", [/\b(what )?time\b/], ["It's {time} right now."]],
+  ["date", [/\b(todays )?(date|day)\b/, /\bwhat day is it\b/], ["Today is {date}."]],
+  ["joke", [/\bjoke\b/, /\bmake me laugh\b/, /\bfunny\b/], ["Why do programmers prefer dark mode? Because light attracts bugs!", "There are 10 kinds of people: those who understand binary and those who don't.", "A SQL query walks into a bar, sees two tables and asks: 'Can I join you?'"]],
+  ["what_ai", [/\bwhat is (ai|artificial intelligence)\b/, /\bartificial intelligence\b/], ["AI is the field of building machines that perform tasks needing human-like intelligence: searching, planning, learning and reasoning."]],
+  ["what_ml", [/\bmachine learning\b/, /\bwhat is ml\b/], ["Machine learning lets programs learn patterns from data instead of following hand-written rules. (I'm the opposite: every reply of mine is a hand-written rule!)"]],
+  ["bfs", [/\b(bfs|breadth first)\b/], ["BFS explores a graph level by level using a queue. It finds the shortest path when all steps cost the same."]],
+  ["dfs", [/\b(dfs|depth first)\b/], ["DFS goes as deep as possible along a branch before backtracking, using a stack or recursion."]],
+  ["astar", [/\ba star\b/, /\ba search\b/], ["A* picks the node with the lowest f(n) = g(n) + h(n): cost so far plus a heuristic estimate to the goal."]],
+  ["minimax", [/\bminimax\b/], ["Minimax is a game-tree algorithm: one player maximises the score, the other minimises it, and each assumes the opponent plays optimally."]],
+  ["help", [/\b(help|what can you do|options|menu)\b/], ["I can: greet you, remember your name ('my name is ...'), tell the time/date, tell jokes, do maths ('12 * 7'), and explain AI, ML, BFS, DFS, A* and minimax. Type 'bye' to exit."]]
+];
+const STOP = new Set("good fine great happy okay ok sad tired bored stressed upset sick angry awesome excited here back ready not so very hungry confused lost new".split(" "));
+const FALLBACKS = ["Hmm, I didn't understand that. Try asking about AI, BFS, the time, or say 'help'.", "I'm not sure how to respond to that. Type 'help' to see what I know.", "Sorry, that's outside my rules. Could you rephrase?"];
+
+const ctx = { name: null, awaiting: null, last: null, fails: 0 };
+
+function fill(t) {
+  const d = new Date();
+  return t.replace("{name}", ctx.name || "friend")
+    .replace("{time}", d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))
+    .replace("{date}", d.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" }));
+}
+function calculate(raw) {
+  const m = raw.toLowerCase().match(/(-?\d+(?:\.\d+)?)\s*([+\-*/x])\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const a = parseFloat(m[1]), b = parseFloat(m[3]), op = m[2];
+  let r;
+  if (op === "+") r = a + b; else if (op === "-") r = a - b; else if (op === "*" || op === "x") r = a * b;
+  else { if (b === 0) return "I can't divide by zero!"; r = a / b; }
+  return m[1] + " " + op + " " + m[3] + " = " + (Number.isInteger(r) ? r : Math.round(r * 10000) / 10000);
+}
+function getReply(raw) {
+  const text = clean(raw);
+  if (!text) return "Say something and I'll reply!";
+  if (ctx.awaiting === "joke") {
+    ctx.awaiting = null;
+    if (/\b(yes|yeah|yep|sure|ok|okay|please)\b/.test(text)) return fill(pick(INTENTS.find(i => i[0] === "joke")[2]));
+    if (/\b(no|nope|nah)\b/.test(text)) return "No problem. I'm here if you need anything.";
+  }
+  const nm = text.match(/\b(?:my name is|i am|im|call me)\s+([a-z]+)\b/);
+  if (nm && !STOP.has(nm[1])) { ctx.name = nm[1][0].toUpperCase() + nm[1].slice(1); return "Nice to meet you, " + ctx.name + "!"; }
+  const calc = calculate(raw);
+  if (calc) return calc;
+  for (const [intent, pats, resp] of INTENTS) {
+    if (pats.some(p => p.test(text))) {
+      ctx.fails = 0; ctx.last = intent;
+      if (intent === "my_name") return ctx.name ? "Your name is " + ctx.name + "." : "I don't know yet. Tell me: 'my name is ...'";
+      if (intent === "feel_bad") ctx.awaiting = "joke";
+      return fill(pick(resp));
+    }
+  }
+  ctx.fails++;
+  if (ctx.fails >= 3) { ctx.fails = 0; return "I keep missing your point. Type 'help' to see exactly what I understand."; }
+  return pick(FALLBACKS);
+}
+
+const log = document.getElementById("log"), input = document.getElementById("in");
+function add(text, who) {
+  const d = document.createElement("div");
+  d.className = "m " + who; d.textContent = text;
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function send(text) {
+  text = (text || input.value).trim();
+  if (!text) return;
+  input.value = "";
+  add(text, "user");
+  setTimeout(() => add(getReply(text), "bot"), 350);
+}
+document.getElementById("send").onclick = () => send();
+input.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+["Hello", "help", "my name is Hrithi", "tell me a joke", "what is BFS?", "12 * 7", "what time is it"].forEach(c => {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = c; b.onclick = () => send(c);
+  document.getElementById("chips").appendChild(b);
+});
+add("Hi! I'm PyBot, a rule-based chatbot. Type 'help' for options or tap a suggestion below.", "bot");
+</script>
+</body>
+</html>
